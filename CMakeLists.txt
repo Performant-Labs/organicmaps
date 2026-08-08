@@ -55,7 +55,8 @@ if (PLATFORM_WEB)
   # by name. FULL_ES3 selects the variant that links them directly.
   # --bind (embind) is needed for Qt6Gui's qlocalfileapi.cpp (File System Access API JS
   # interop, used by native file dialogs) -- Qt doesn't add this flag itself.
-  add_link_options(-sFULL_ES3=1 --bind -fexceptions -sEXPORTED_RUNTIME_METHODS=FS)
+  # specialHTMLTargets is needed by Qt's own QWasmScreen/canvas-target lookup machinery.
+  add_link_options(-sFULL_ES3=1 --bind -fexceptions -sEXPORTED_RUNTIME_METHODS=FS,specialHTMLTargets)
 endif()
 
 if (APPLE AND NOT ("${CMAKE_SYSTEM_NAME}" STREQUAL Android))
