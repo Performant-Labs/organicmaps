@@ -217,13 +217,16 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_subdirectory(libs)
 
-if (PLATFORM_DESKTOP)
+if (PLATFORM_DESKTOP AND NOT PLATFORM_WEB)
+  # dev_sandbox (needs GLFW/X11 native windowing), generator, and tools are native CLI/dev
+  # tooling with no browser equivalent -- out of scope for a wasm build, unlike qt/ below.
   add_subdirectory(dev_sandbox)
   add_subdirectory(generator)
   add_subdirectory(tools)
-  if (NOT SKIP_QT_GUI)
-    add_subdirectory(qt)
-  endif()
+endif()
+
+if (PLATFORM_DESKTOP AND NOT SKIP_QT_GUI)
+  add_subdirectory(qt)
 endif()
 
 omim_add_test_subdirectory(libs/qt_tstfrm)

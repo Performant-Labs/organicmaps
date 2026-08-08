@@ -97,6 +97,18 @@
         "ci-flags"
       ],
       "binaryDir": "${sourceDir}/build-xcode"
+    },
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly (Emscripten via Qt)",
+      "description": "Cross-compiles via Qt's Emscripten toolchain (qt.toolchain.cmake, which chainloads Emscripten's own toolchain file). Requires three env vars set before invoking: EMSDK (root of an activated emsdk install, at the exact Emscripten version your Qt wasm build was compiled against -- check per-version at doc.qt.io/qt-6/wasm.html), QT_WASM_DIR (root of the matching Qt wasm_multithread install, e.g. .../6.11.1/wasm_multithread), and QT_HOST_DIR (root of the matching desktop Qt install, e.g. .../6.11.1/gcc_64 -- Qt's wasm build needs host tools like moc/rcc from a native Qt of the same version). Experimental: exploratory work only, see epic tracking issue.",
+      "inherits": "base",
+      "toolchainFile": "$env{QT_WASM_DIR}/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_PREFIX_PATH": "$env{QT_WASM_DIR}",
+        "QT_HOST_PATH": "$env{QT_HOST_DIR}"
+      }
     }
   ],
   "buildPresets": [

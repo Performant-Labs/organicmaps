@@ -1,6 +1,11 @@
 #pragma once
 
-#if defined(ANDROID) || defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+#define OMIM_OS_WEB
+#define OMIM_OS_NAME "web"
+#define OMIM_OS_DESKTOP
+
+#elif defined(ANDROID) || defined(__ANDROID__)
 #define OMIM_OS_ANDROID
 #define OMIM_OS_NAME "android"
 #define OMIM_OS_MOBILE

@@ -167,6 +167,13 @@ else() # neither iPhone nor Android
       platform_unix_impl.hpp
       secure_storage_qt.cpp
     )
+  elseif(${PLATFORM_WEB})
+    # Intentionally no platform_*.cpp yet: platform_linux.cpp/platform_unix_impl.cpp use
+    # POSIX sockets and /proc/self/exe, which don't map onto a browser sandbox, so they
+    # can't just be reused here like the other desktop platforms do. A real WASM
+    # implementation (file I/O via IndexedDB/OPFS, HTTP via fetch, location via
+    # Geolocation) is tracked separately; this branch exists only so PLATFORM_WEB
+    # configures cleanly instead of silently falling through to Linux's sources.
   endif()
 endif()
 
