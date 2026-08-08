@@ -31,6 +31,40 @@ include(OmimConfig)
 include(OmimHelpers)
 include(OmimTesting)
 
+if (PLATFORM_WEB)
+  # Qt's own wasmTarget interface (QtWasmHelpers.cmake) applies -pthread only to targets
+  # that link Qt -- but a pthread/shared-memory WASM binary requires EVERY object file
+  # compiled with matching atomics/bulk-memory support, including leaf C/C++ 3rd-party
+  # libraries (BLAKE3, freetype, libtess2, ...) that never link Qt at all. Apply globally.
+  add_compile_options(-pthread)
+  # Native WASM exception handling, not the legacy JS-emulated (SjLj-style) mechanism
+  # behind -sNO_DISABLE_EXCEPTION_CATCHING: confirmed empirically that catch(RootException
+  # const&) -- exactly matching Reader::OpenException's real declared hierarchy -- does not
+  # trigger under the legacy mechanism, even though the C++ code is unquestionably correct
+  # (same catch clause used identically on every other platform). -fwasm-exceptions is
+  # Emscripten's modern, recommended replacement and needs to be a compile flag on every
+  # translation unit (not link-only) to emit correct exception tables.
+  # Tried native WASM exceptions (-fwasm-exceptions + -sSUPPORT_LONGJMP=wasm) to fix a
+  # catch-by-base-class mismatch under this flag (see #10/#11) -- turned out non-viable:
+  # Qt's official prebuilt wasm_multithread binaries (libQt6Core.a, bundled libpng, etc.)
+  # were themselves compiled with the legacy JS/SjLj exception model, and mixing exception
+  # ABIs at link time is impossible (undefined emscripten_longjmp/__resumeException).
+  # We can't recompile Qt's distribution, so we're stuck with the legacy mechanism here.
+  add_compile_options(-fexceptions)
+  # Qt only requests MAX_WEBGL_VERSION=2, which leaves Emscripten to pick its default GL
+  # library variant -- a proc-address-resolution one that doesn't export glMapBufferRange/
+  # glDebugMessageCallback/etc as direct symbols, which is what drape's GLFunctions calls
+  # by name. FULL_ES3 selects the variant that links them directly.
+  # --bind (embind) is needed for Qt6Gui's qlocalfileapi.cpp (File System Access API JS
+  # interop, used by native file dialogs) -- Qt doesn't add this flag itself.
+  # NO_DISABLE_EXCEPTION_CATCHING: exceptions ARE thrown and reach the top level correctly
+  # (confirmed empirically -- readable message, correct stack trace), but do not appear to
+  # be caught by an exact-type catch(RootException const&) matching the thrown type's real
+  # declared hierarchy. Root cause not yet identified -- tracked as a follow-up, not a
+  # speculative fix chased through further expensive full rebuilds here.
+  add_link_options(-sFULL_ES3=1 --bind -sNO_DISABLE_EXCEPTION_CATCHING -sEXPORTED_RUNTIME_METHODS=FS)
+endif()
+
 if (APPLE AND NOT ("${CMAKE_SYSTEM_NAME}" STREQUAL Android))
   # OBJC/OBJCXX are needed to skip m/mm files in Unity builds.
   # https://gitlab.kitware.com/cmake/cmake/-/issues/21963

@@ -168,12 +168,26 @@ else() # neither iPhone nor Android
       secure_storage_qt.cpp
     )
   elseif(${PLATFORM_WEB})
-    # Intentionally no platform_*.cpp yet: platform_linux.cpp/platform_unix_impl.cpp use
-    # POSIX sockets and /proc/self/exe, which don't map onto a browser sandbox, so they
-    # can't just be reused here like the other desktop platforms do. A real WASM
-    # implementation (file I/O via IndexedDB/OPFS, HTTP via fetch, location via
-    # Geolocation) is tracked separately; this branch exists only so PLATFORM_WEB
-    # configures cleanly instead of silently falling through to Linux's sources.
+    # platform_unix_impl.cpp is genuinely portable: pure POSIX stat()/opendir()/statfs(),
+    # which Emscripten's libc implements against its own virtual filesystem (MEMFS by
+    # default) -- unlike platform_linux.cpp, which this deliberately does NOT reuse (raw
+    # sockets, /proc/self/exe, statx()). gui_thread_qt.cpp/http_client_qt.cpp/
+    # secure_storage_qt.cpp are pure Qt, already proven portable by PLATFORM_LINUX using
+    # them unchanged. platform_web.cpp supplies the handful of methods that remain
+    # genuinely OS-specific (Platform::Platform() constructor paths, connectivity check,
+    # battery/charging, file creation/modification time).
+    append(SRC
+      gui_thread_qt.cpp
+      http_client_qt.cpp
+      http_client_qt.hpp
+      http_uploader_dummy.cpp
+      http_uploader_background_dummy.cpp
+      locale_std.cpp
+      platform_unix_impl.cpp
+      platform_unix_impl.hpp
+      platform_web.cpp
+      secure_storage_qt.cpp
+    )
   endif()
 endif()
 
@@ -183,7 +197,7 @@ if (APPLE)
   target_compile_options(${PROJECT_NAME} PRIVATE -fobjc-arc -Wno-nullability-completeness)
 endif()
 
-if (PLATFORM_LINUX OR PLATFORM_WIN)
+if (PLATFORM_LINUX OR PLATFORM_WIN OR PLATFORM_WEB)
   set_target_properties(${PROJECT_NAME} PROPERTIES AUTOMOC ON)
 endif()
 
@@ -195,6 +209,7 @@ target_link_libraries(${PROJECT_NAME}
     $<$<BOOL:${PLATFORM_DESKTOP}>:Qt6::Core>
     $<$<BOOL:${PLATFORM_LINUX}>:Qt6::Network>
     $<$<BOOL:${PLATFORM_WIN}>:Qt6::Network>
+    $<$<BOOL:${PLATFORM_WEB}>:Qt6::Network>
     $<$<BOOL:${PLATFORM_WIN}>:shlwapi>  # PathIsDirectoryEmptyA
     $<$<BOOL:${PLATFORM_MAC}>:
       -framework\ Foundation
