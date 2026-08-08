@@ -7,20 +7,6 @@ set(SRC
   about.hpp
   bookmark_dialog.cpp
   bookmark_dialog.hpp
-  build_style/build_common.cpp
-  build_style/build_common.h
-  build_style/build_drules.cpp
-  build_style/build_drules.h
-  build_style/build_phone_pack.cpp
-  build_style/build_phone_pack.h
-  build_style/build_skins.cpp
-  build_style/build_skins.h
-  build_style/build_statistics.cpp
-  build_style/build_statistics.h
-  build_style/build_style.cpp
-  build_style/build_style.h
-  build_style/run_tests.cpp
-  build_style/run_tests.h
   create_feature_dialog.cpp
   create_feature_dialog.hpp
   draw_widget.cpp
@@ -62,6 +48,31 @@ set(SRC
   update_dialog.cpp
   update_dialog.hpp
 )
+
+if (BUILD_DESIGNER)
+  # Only main.cpp/mainwindow.cpp call into build_style/, and only under #ifdef
+  # BUILD_DESIGNER; compiling it unconditionally on every platform pulls in
+  # build_common.cpp's QProcess usage even where it can never be called, which
+  # is merely wasteful on native platforms but a hard compile error under
+  # Qt-for-WebAssembly (QProcess's constructor is deleted there -- no
+  # subprocess model in a browser).
+  append(SRC
+    build_style/build_common.cpp
+    build_style/build_common.h
+    build_style/build_drules.cpp
+    build_style/build_drules.h
+    build_style/build_phone_pack.cpp
+    build_style/build_phone_pack.h
+    build_style/build_skins.cpp
+    build_style/build_skins.h
+    build_style/build_statistics.cpp
+    build_style/build_statistics.h
+    build_style/build_style.cpp
+    build_style/build_style.h
+    build_style/run_tests.cpp
+    build_style/run_tests.h
+  )
+endif()
 
 omim_add_executable(${PROJECT_NAME} MACOSX_BUNDLE ${RES_SOURCES} ${SRC})
 

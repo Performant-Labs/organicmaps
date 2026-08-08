@@ -105,11 +105,16 @@ add_subdirectory(succinct)
 
 add_subdirectory(vulkan_wrapper)
 
-if (PLATFORM_DESKTOP AND NOT PLATFORM_WEB)
-  # glfw/imgui (X11-based native windowing) and libtess2 are dev_sandbox-only deps;
-  # dev_sandbox itself isn't built for PLATFORM_WEB, see root CMakeLists.txt.
+if (PLATFORM_DESKTOP)
+  # Unlike glfw/imgui below, libtess2 isn't dev_sandbox-only: generator links against
+  # it (polygon tessellation for borders/geometry processing), so it's needed for
+  # PLATFORM_WEB too.
   add_subdirectory(libtess2)
+endif()
 
+if (PLATFORM_DESKTOP AND NOT PLATFORM_WEB)
+  # glfw/imgui (X11-based native windowing) are dev_sandbox-only; dev_sandbox itself
+  # isn't built for PLATFORM_WEB, see root CMakeLists.txt.
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "")

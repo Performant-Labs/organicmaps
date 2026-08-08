@@ -107,7 +107,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_PREFIX_PATH": "$env{QT_WASM_DIR}",
-        "QT_HOST_PATH": "$env{QT_HOST_DIR}"
+        "QT_HOST_PATH": "$env{QT_HOST_DIR}",
+        "SKIP_TOOLS": "ON"
       }
     }
   ],
