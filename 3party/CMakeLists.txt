@@ -87,6 +87,13 @@ if (NOT WITH_SYSTEM_PROVIDED_3PARTY)
 endif()
 
 add_subdirectory(agg)
+if (PLATFORM_WEB)
+  # Emscripten's toolchain file deliberately reports CMAKE_SYSTEM_PROCESSOR=x86 (a
+  # compatibility shim for projects that key bitness detection off it, unrelated to
+  # actual target hardware), which fools BLAKE3's arch check into compiling real x86
+  # SSE/AVX intrinsics for a wasm32 target. Force the portable backend instead.
+  set(BLAKE3_SIMD_TYPE "none" CACHE STRING "" FORCE)
+endif()
 add_subdirectory(BLAKE3/c)
 add_subdirectory(bsdiff-courgette)
 add_subdirectory(glaze)
@@ -98,11 +105,16 @@ add_subdirectory(succinct)
 
 add_subdirectory(vulkan_wrapper)
 
-if (PLATFORM_DESKTOP AND NOT PLATFORM_WEB)
-  # glfw/imgui (X11-based native windowing) and libtess2 are dev_sandbox-only deps;
-  # dev_sandbox itself isn't built for PLATFORM_WEB, see root CMakeLists.txt.
+if (PLATFORM_DESKTOP)
+  # Unlike glfw/imgui below, libtess2 isn't dev_sandbox-only: generator links against
+  # it (polygon tessellation for borders/geometry processing), so it's needed for
+  # PLATFORM_WEB too.
   add_subdirectory(libtess2)
+endif()
 
+if (PLATFORM_DESKTOP AND NOT PLATFORM_WEB)
+  # glfw/imgui (X11-based native windowing) are dev_sandbox-only; dev_sandbox itself
+  # isn't built for PLATFORM_WEB, see root CMakeLists.txt.
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "")

@@ -22,7 +22,7 @@
 #include "std/windows.hpp"
 // for XP it's not defined
 #define MUI_LANGUAGE_NAME 0x8
-#elif defined(OMIM_OS_LINUX)
+#elif defined(OMIM_OS_LINUX) || defined(OMIM_OS_WEB)
 #include <cstdlib>
 #elif defined(OMIM_OS_ANDROID)
 /// Body for this function is inside android/sdk/src/main/cpp sources
@@ -447,7 +447,7 @@ struct SystemLanguages
     // m_langs.push_back("hi");
     // return;
 
-#if defined(OMIM_OS_MAC) || defined(OMIM_OS_IPHONE) || defined(OMIM_OS_LINUX)
+#if defined(OMIM_OS_MAC) || defined(OMIM_OS_IPHONE) || defined(OMIM_OS_LINUX) || defined(OMIM_OS_WEB)
     // check environment variables
     char const * p = std::getenv("LANGUAGE");
     if (p && strlen(p))  // LANGUAGE can contain several values divided by ':'
