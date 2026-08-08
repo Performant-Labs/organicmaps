@@ -140,6 +140,24 @@ copy_resources(
   WorldCoasts.mwm
 )
 
+if (PLATFORM_WEB)
+  # Bundles the same minimal resource set copy_resources() above ships for the native
+  # desktop app, via Emscripten's file_packager (baked into a .data file fetched alongside
+  # OMaps.wasm, mounted at DATA_DIR before main() runs). This is only for a first empirical
+  # test of whether the app renders at all in a browser -- NOT a real data-persistence
+  # strategy (~100MB baked into every page load is not viable for a real product; see
+  # tracking issue for OPFS/IndexedDB alternatives).
+  foreach(resource IN ITEMS
+    countries-strings fonts symbols welcome.html
+    categories.txt categories_cuisines.txt classificator.txt colors.txt copyright.html
+    countries.json drules_default.bin drules_outdoors.bin drules_vehicle.bin
+    editor.config packed_polygons.bin patterns.txt transit_colors.txt types.txt
+    World.mwm WorldCoasts.mwm
+  )
+    target_link_options(${PROJECT_NAME} PRIVATE "SHELL:--preload-file ${DATA_DIR}/${resource}@/data/${resource}")
+  endforeach()
+endif()
+
 install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
 install(DIRECTORY ${OMIM_ROOT}/data DESTINATION ${CMAKE_INSTALL_PREFIX}/share/organicmaps/)
 
