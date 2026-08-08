@@ -328,7 +328,12 @@ void GLFunctions::Init(dp::ApiVersion apiVersion)
   glActiveTextureFn = LOAD_GL_FUNC(TglActiveTextureFn, glActiveTexture);
   glBlendEquationFn = LOAD_GL_FUNC(TglBlendEquationFn, glBlendEquation);
 
-#ifdef GL_VERSION_4_3
+#if defined(GL_VERSION_4_3) && !defined(OMIM_OS_WEB)
+  // Emscripten's compatibility <GL/gl.h> defines GL_VERSION_4_3 even though WebGL has no
+  // KHR_debug equivalent at all (no debugMessageCallback in the WebGL2 spec) -- the macro
+  // is a header artifact, not a real capability signal. Leaving these as their default
+  // nullptr is correct: CanEnableDebugMessages() already treats a missing pointer as
+  // "extension unavailable" and skips debug output setup.
   glDebugMessageCallbackFn = LOAD_GL_FUNC(TglDebugMessageCallbackFn, glDebugMessageCallback);
   glDebugMessageControlFn = LOAD_GL_FUNC(TglDebugMessageControlFn, glDebugMessageControl);
 #endif
