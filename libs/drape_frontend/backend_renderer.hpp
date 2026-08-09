@@ -83,6 +83,19 @@ public:
   // the generic BaseRenderer::CreateContextForWebDriver() -- unlike FrontendRenderer, this
   // renderer's thread routine does no other one-time setup.
   void FinalizeForWebDriver() { ReleaseResources(); }
+
+  // PLATFORM_WEB only: FrontendRenderer normally reaches these three operations via a
+  // post-and-block round trip through ThreadsCommutator (BaseBlockingMessage::Blocker in
+  // InvalidateReadManagerRectMessage/SwitchMapStyleMessage) -- safe on native, since this
+  // renderer's own thread independently services its queue and wakes the waiter. Under the
+  // merged single-thread web driver nothing else exists to service that queue while
+  // FrontendRenderer is blocked waiting on it, so it would deadlock (issue #25 hit the same
+  // class of bug in FrontendRenderer::RenderFrame()'s idle-wait). df::DrapeEngine wires
+  // FrontendRenderer directly to these instead of going through a message for PLATFORM_WEB --
+  // see FrontendRenderer::UpdateAll()/InvalidateRect().
+  void RestartReadManagerForWebDriver();
+  void InvalidateReadManagerRectForWebDriver(TTilesCollection const & tiles);
+  void SwitchMapStyleForWebDriver();
 #endif
 
 protected:

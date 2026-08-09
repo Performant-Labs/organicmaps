@@ -108,6 +108,36 @@ std::unique_ptr<threads::IRoutine> BackendRenderer::CreateRoutine()
   return std::make_unique<Routine>(*this);
 }
 
+#if defined(OMIM_OS_WEB)
+void BackendRenderer::RestartReadManagerForWebDriver()
+{
+  m_readManager->Restart();
+}
+
+void BackendRenderer::InvalidateReadManagerRectForWebDriver(TTilesCollection const & tiles)
+{
+  m_readManager->Invalidate(tiles);
+}
+
+void BackendRenderer::SwitchMapStyleForWebDriver()
+{
+  // Mirrors the Message::Type::SwitchMapStyle case in AcceptMessage() below, minus
+  // FilterDependentMessages() -- the web driver's caller runs that against FrontendRenderer's
+  // own queue directly instead (see FrontendRenderer::UpdateAll()).
+  CHECK(m_context != nullptr, ());
+  m_texMng->OnSwitchMapStyle(m_context);
+  RecacheMapShapes();
+  RecacheGui(m_lastWidgetsInfo, false /* needResetOldGui */);
+#ifdef RENDER_DEBUG_INFO_LABELS
+  RecacheDebugLabels();
+#endif
+  m_trafficGenerator->InvalidateTexturesCache();
+  m_transitBuilder->RebuildSchemes(m_context, m_texMng);
+
+  CleanupTextures();
+}
+#endif
+
 void BackendRenderer::RecacheGui(gui::TWidgetsInitInfo const & initInfo, bool needResetOldGui)
 {
   CHECK(m_context != nullptr, ());

@@ -162,8 +162,19 @@ void DrapeEngine::RenderWebFrame()
   {
     m_backend->CreateContextForWebDriver();
     m_frontend->InitializeForWebDriver();
+    // Lets FrontendRenderer call BackendRenderer's *ForWebDriver() methods directly for the
+    // three post-and-block call sites that would otherwise deadlock here (issue #26).
+    m_frontend->SetWebBackendRenderer(make_ref(m_backend));
     m_webRendererInitialized = true;
   }
+
+  // Rendering pause/resume (issue #27): SetRenderingEnabledForWebDriver() toggles each
+  // renderer's state synchronously the moment it's requested, rather than this driver noticing
+  // a flag flip -- so just skip the tick entirely while either is disabled. Both are normally
+  // toggled together (DrapeEngine::SetRenderingEnabled/SetRenderingDisabled), but check both
+  // independently in case that ever changes.
+  if (!m_backend->IsRenderingEnabled() || !m_frontend->IsRenderingEnabled())
+    return;
 
   // Budget-drain BackendRenderer's pending upload messages non-blockingly, mirroring
   // FrontendRenderer's own kVSyncInterval-budgeted message-drain loop (frontend_renderer.cpp),

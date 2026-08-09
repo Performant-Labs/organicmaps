@@ -1,6 +1,7 @@
 #include "drape_frontend/frontend_renderer.hpp"
 #include "drape_frontend/animation/interpolation_holder.hpp"
 #include "drape_frontend/animation_system.hpp"
+#include "drape_frontend/backend_renderer.hpp"
 #include "drape_frontend/debug_rect_renderer.hpp"
 #include "drape_frontend/drape_measurer.hpp"
 #include "drape_frontend/drape_notifier.hpp"
@@ -1087,10 +1088,17 @@ void FrontendRenderer::UpdateAll()
 
   // Invalidate read manager.
   {
+    // PLATFORM_WEB: BackendRenderer never gets its own thread to service a post-and-block
+    // round trip here (see issue #26) -- call it directly instead. m_webBackendRenderer is
+    // wired by df::DrapeEngine before the first RenderWebFrame() tick.
+#if defined(OMIM_OS_WEB)
+    m_webBackendRenderer->RestartReadManagerForWebDriver();
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread,
                               make_unique_dp<InvalidateReadManagerRectMessage>(blocker), MessagePriority::Normal);
     blocker.Wait();
+#endif
   }
 
   // Delete all messages which can contain render states (and textures references inside).
@@ -1098,10 +1106,19 @@ void FrontendRenderer::UpdateAll()
 
   // Notify backend renderer and wait for completion.
   {
+#if defined(OMIM_OS_WEB)
+    // f() filters *this* renderer's own queue -- run it directly rather than routing it through
+    // a message to BackendRenderer, matching native's actual effect (the filter always runs
+    // wherever this code runs, since InstantMessageFilter operates on m_messageQueue of
+    // whichever MessageAcceptor received the message; here that's still FrontendRenderer).
+    f();
+    m_webBackendRenderer->SwitchMapStyleForWebDriver();
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread, make_unique_dp<MessageT>(blocker, std::move(f)),
                               MessagePriority::Normal);
     blocker.Wait();
+#endif
   }
 
   UpdateContextDependentResources();
@@ -1186,10 +1203,16 @@ void FrontendRenderer::InvalidateRect(m2::RectD const & gRect)
     }
 
     // Remove tiles to invalidate from backend renderer.
+    // PLATFORM_WEB: see the matching comment in UpdateAll() above -- call directly instead of a
+    // post-and-block round trip that would deadlock under the single-thread web driver (#26).
+#if defined(OMIM_OS_WEB)
+    m_webBackendRenderer->InvalidateReadManagerRectForWebDriver(tiles);
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread,
                               make_unique_dp<InvalidateReadManagerRectMessage>(blocker, tiles), MessagePriority::High);
     blocker.Wait();
+#endif
 
     // Request new tiles.
     m_lastReadedModelView = screen;

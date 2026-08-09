@@ -54,6 +54,9 @@ class ScenarioManager;
 class ScreenQuadRenderer;
 class SelectionShape;
 class SelectObjectMessage;
+#if defined(OMIM_OS_WEB)
+class BackendRenderer;
+#endif
 
 struct TapInfo
 {
@@ -166,6 +169,12 @@ public:
   // and teardown that Routine::Do() would otherwise do at the start/end of that thread.
   void InitializeForWebDriver();
   void FinalizeForWebDriver();
+
+  // PLATFORM_WEB only: set once by df::DrapeEngine before the first RenderWebFrame() tick, so
+  // UpdateAll()/InvalidateRect() below can call BackendRenderer's *ForWebDriver() methods
+  // directly instead of a post-and-block round trip through ThreadsCommutator that would
+  // deadlock under the single-thread web driver (see issue #26).
+  void SetWebBackendRenderer(ref_ptr<BackendRenderer> backend) { m_webBackendRenderer = backend; }
 #endif
 
 protected:
@@ -454,6 +463,10 @@ private:
   drape_ptr<DrapeNotifier> m_notifier;
 
   dp::RenderInjectionHandler m_renderInjectionHandler;
+
+#if defined(OMIM_OS_WEB)
+  ref_ptr<BackendRenderer> m_webBackendRenderer;
+#endif
 
   struct FrameData
   {
