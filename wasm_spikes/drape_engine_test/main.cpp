@@ -157,6 +157,35 @@ private:
       printf("20 RenderWebFrame() calls completed without crashing\n");
       fflush(stdout);
     }
+
+    // Issue #27: exercise the disable/re-enable path this spike didn't originally cover.
+    // SetRenderingDisabled()/SetRenderingEnabled() now transition synchronously instead of the
+    // blocking cross-thread handshake this would otherwise deadlock or crash on -- prove it by
+    // actually calling them, not just reasoning about the code.
+    if (m_frameCount == 30)
+    {
+      printf("calling SetRenderingDisabled(false)\n");
+      fflush(stdout);
+      m_framework->SetRenderingDisabled(false /* destroySurface */);
+      printf("SetRenderingDisabled(false) returned without crashing or hanging\n");
+      fflush(stdout);
+    }
+    else if (m_frameCount == 35)
+    {
+      // Frames 31-34 should have been silent no-ops (RenderWebFrame() skips ticking while
+      // disabled) -- if we get here at all, that held (this call itself would never have run
+      // otherwise, since it's driven by the very same DriveOneFrame() timer callback).
+      printf("5 ticks passed while disabled with no crash/hang; calling SetRenderingEnabled(nullptr)\n");
+      fflush(stdout);
+      m_framework->SetRenderingEnabled(nullptr);
+      printf("SetRenderingEnabled(nullptr) returned without crashing or hanging\n");
+      fflush(stdout);
+    }
+    else if (m_frameCount == 45)
+    {
+      printf("10 more ticks completed after re-enabling; disable/re-enable cycle verified\n");
+      fflush(stdout);
+    }
   }
 
   std::unique_ptr<WebSingleContextFactory> m_contextFactory;
