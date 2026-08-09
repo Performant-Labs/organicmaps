@@ -286,8 +286,9 @@ if (PLATFORM_DESKTOP AND NOT SKIP_QT_GUI)
 endif()
 
 if (PLATFORM_WEB)
-  # Throwaway spike, not the real app -- see wasm_spikes/qoglwindow_test/CMakeLists.txt.
+  # Throwaway spikes, not the real app -- see each target's own CMakeLists.txt.
   add_subdirectory(wasm_spikes/qoglwindow_test)
+  add_subdirectory(wasm_spikes/drape_engine_test)
 endif()
 
 omim_add_test_subdirectory(libs/qt_tstfrm)
