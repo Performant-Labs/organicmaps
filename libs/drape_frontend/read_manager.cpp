@@ -6,6 +6,9 @@
 #include "platform/platform.hpp"
 
 #include "base/buffer_vector.hpp"
+#include "base/logging.hpp"
+
+#include "std/target_os.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -128,6 +131,11 @@ void ReadManager::UpdateCoverage(ScreenBase const & screen, bool have3dBuildings
                                  bool forceUpdateUserMarks, TTilesCollection const & tiles,
                                  ref_ptr<dp::TextureManager> texMng, ref_ptr<MetalineManager> metalineMng)
 {
+#if defined(OMIM_OS_WEB)
+  // Temporary issue-#25 pipeline diagnostics, remove once real map geometry renders on web.
+  LOG(LINFO, ("[web-diag] UpdateCoverage:", tiles.size(), "tiles requested, forceUpdate =", forceUpdate));
+#endif
+
   m_modeChanged |= (m_have3dBuildings != have3dBuildings);
   m_have3dBuildings = have3dBuildings;
 

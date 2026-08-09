@@ -273,6 +273,11 @@ void BackendRenderer::AcceptMessage(ref_ptr<Message> message)
   {
     ref_ptr<MapShapeReadedMessage> msg = message;
     auto const & tileKey = msg->GetKey();
+#if defined(OMIM_OS_WEB)
+    // Temporary issue-#25 pipeline diagnostics, remove once real map geometry renders on web.
+    LOG(LINFO, ("[web-diag] MapShapeReaded, tile =", tileKey, "shapes =", msg->GetShapes().size(), "accepted =",
+                m_requestedTiles->CheckTileKey(tileKey) && m_readManager->CheckTileKey(tileKey)));
+#endif
     if (m_requestedTiles->CheckTileKey(tileKey) && m_readManager->CheckTileKey(tileKey))
     {
       CHECK(m_context != nullptr, ());
@@ -963,6 +968,10 @@ void BackendRenderer::FlushGeometry(TileKey const & key, dp::RenderState const &
                                     drape_ptr<dp::RenderBucket> && buffer)
 {
   CHECK(m_context != nullptr, ());
+#if defined(OMIM_OS_WEB)
+  // Temporary issue-#25 pipeline diagnostics, remove once real map geometry renders on web.
+  LOG(LINFO, ("[web-diag] FlushGeometry -> FlushTile posted to frontend, tile =", key));
+#endif
   m_context->Flush();
   m_commutator->PostMessage(ThreadsCommutator::RenderThread,
                             make_unique_dp<FlushRenderBucketMessage>(key, state, std::move(buffer)),

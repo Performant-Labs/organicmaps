@@ -82,7 +82,11 @@ public:
   // Routine::Do() would otherwise do at the end of that thread. Context creation is covered by
   // the generic BaseRenderer::CreateContextForWebDriver() -- unlike FrontendRenderer, this
   // renderer's thread routine does no other one-time setup.
-  void FinalizeForWebDriver() { ReleaseResources(); }
+  void FinalizeForWebDriver()
+  {
+    m_webAcceptingMessages = false;
+    ReleaseResources();
+  }
 
   // PLATFORM_WEB only: FrontendRenderer normally reaches these three operations via a
   // post-and-block round trip through ThreadsCommutator (BaseBlockingMessage::Blocker in

@@ -274,7 +274,16 @@ void FrontendRenderer::AcceptMessage(ref_ptr<Message> message)
     dp::RenderState const & state = msg->GetState();
     TileKey const & key = msg->GetKey();
     drape_ptr<dp::RenderBucket> bucket = msg->AcceptBuffer();
-    if (key.m_zoomLevel == GetCurrentZoom() && CheckTileGenerations(key))
+    // CheckTileGenerations() mutates generation counters, so evaluate the verdict exactly once.
+    bool const accepted = key.m_zoomLevel == GetCurrentZoom() && CheckTileGenerations(key);
+#if defined(OMIM_OS_WEB)
+    // Temporary issue-#25 pipeline diagnostics: buckets failing this check are dropped silently,
+    // so log the verdict -- "delivered but discarded" and "never delivered" look identical on
+    // screen but need entirely different fixes.
+    LOG(LINFO, ("[web-diag] FlushTile received, tile =", key, "tileZoom =", key.m_zoomLevel, "currentZoom =",
+                GetCurrentZoom(), "accepted =", accepted));
+#endif
+    if (accepted)
     {
       PrepareBucket(state, bucket);
       AddToRenderGroup<RenderGroup>(state, std::move(bucket), key);
@@ -1816,9 +1825,22 @@ void FrontendRenderer::RenderFrame()
   TRACE_SECTION("[drape] RenderFrame");
   DrapeMeasurerGuard drapeMeasurerGuard;
 
+#if defined(OMIM_OS_WEB)
+  // Temporary issue-#25 pipeline diagnostics: the UpdateScene request probe never fired, so
+  // trace this function's control flow to find which branch starves it.
+  static uint32_t webDiagTick = 0;
+  ++webDiagTick;
+  bool const webDiagLogThisTick = webDiagTick <= 10 || webDiagTick % 50 == 0;
+  if (webDiagLogThisTick)
+    LOG(LINFO, ("[web-diag] RenderFrame tick", webDiagTick));
+#endif
+
   CHECK(m_context != nullptr, ());
   if (!m_context->Validate())
   {
+#if defined(OMIM_OS_WEB)
+    LOG(LINFO, ("[web-diag] RenderFrame early return: context Validate() failed, tick", webDiagTick));
+#endif
     m_frameData.m_forceFullRedrawNextFrame = true;
     m_frameData.m_inactiveFramesCounter = 0;
     return;
@@ -1829,6 +1851,11 @@ void FrontendRenderer::RenderFrame()
 
   bool modelViewChanged, viewportChanged, needActiveFrame;
   ScreenBase const & modelView = ProcessEvents(modelViewChanged, viewportChanged, needActiveFrame);
+#if defined(OMIM_OS_WEB)
+  if (webDiagLogThisTick || modelViewChanged || viewportChanged)
+    LOG(LINFO, ("[web-diag] ProcessEvents: modelViewChanged =", modelViewChanged, "viewportChanged =",
+                viewportChanged, "needActiveFrame =", needActiveFrame, "tick", webDiagTick));
+#endif
   if (viewportChanged || m_needRestoreSize)
     OnResize(modelView);
 
@@ -1842,10 +1869,20 @@ void FrontendRenderer::RenderFrame()
   // scope stays balanced) lets that handshake complete after at most the already in-flight frame instead
   // of waiting for a full PrepareScene + RenderScene + present. Prevents ANRs in Framework::DetachSurface.
   if (!IsRenderingEnabled())
+  {
+#if defined(OMIM_OS_WEB)
+    LOG(LINFO, ("[web-diag] RenderFrame early return: rendering disabled, tick", webDiagTick));
+#endif
     return;
+  }
 
   if (!m_context->BeginRendering())
+  {
+#if defined(OMIM_OS_WEB)
+    LOG(LINFO, ("[web-diag] RenderFrame early return: BeginRendering() failed, tick", webDiagTick));
+#endif
     return;
+  }
 
   // Check for a frame is active.
   bool isActiveFrame = modelViewChanged || viewportChanged || needActiveFrame;
@@ -1872,7 +1909,23 @@ void FrontendRenderer::RenderFrame()
   m_frameData.m_framesFast += static_cast<uint64_t>(!isActiveFrameForScene);
 #endif
 
+#if defined(OMIM_OS_WEB)
+  if (webDiagLogThisTick)
+  {
+    size_t webDiagGroups = 0;
+    for (RenderLayer const & layer : m_layers)
+      webDiagGroups += layer.m_renderGroups.size();
+    LOG(LINFO, ("[web-diag] stage: before RenderScene, tick", webDiagTick, "renderGroups =", webDiagGroups,
+                "activeForScene =", isActiveFrameForScene));
+  }
+#endif
+
   RenderScene(modelView, isActiveFrameForScene);
+
+#if defined(OMIM_OS_WEB)
+  if (webDiagLogThisTick)
+    LOG(LINFO, ("[web-diag] stage: after RenderScene, tick", webDiagTick));
+#endif
 
   if (m_renderInjectionHandler)
     m_renderInjectionHandler(m_context, m_texMng, make_ref(m_gpuProgramManager), false);
@@ -1883,6 +1936,12 @@ void FrontendRenderer::RenderFrame()
   isActiveFrame |= hasForceUpdate;
 #if defined(SCENARIO_ENABLE)
   isActiveFrame = true;
+#endif
+
+#if defined(OMIM_OS_WEB)
+  if (webDiagLogThisTick || modelViewChanged)
+    LOG(LINFO, ("[web-diag] stage: UpdateScene gate, modelViewChanged =", modelViewChanged, "hasForceUpdate =",
+                hasForceUpdate, "tick", webDiagTick));
 #endif
 
   if (modelViewChanged || hasForceUpdate)
@@ -2627,6 +2686,7 @@ void FrontendRenderer::InitializeForWebDriver()
 
 void FrontendRenderer::FinalizeForWebDriver()
 {
+  m_webAcceptingMessages = false;
   // Mirrors Routine::Do()'s post-loop teardown, above.
   CollectShowOverlaysEvents();
   ReleaseResources();
@@ -2760,12 +2820,22 @@ void FrontendRenderer::UpdateScene(ScreenBase const & modelView)
         RemoveGroups(removePredicate, m_layers[i].m_renderGroups, GetOverlayTree(static_cast<DepthLayer>(i)));
   }
 
+#if defined(OMIM_OS_WEB)
+  LOG(LINFO, ("[web-diag] UpdateScene entered: forceScene =", m_forceUpdateScene, "forceUserMarks =",
+              m_forceUpdateUserMarks, "viewDiffers =", m_lastReadedModelView != modelView));
+#endif
+
   if (m_forceUpdateScene || m_forceUpdateUserMarks || m_lastReadedModelView != modelView)
   {
     EmitModelViewChanged(modelView);
     m_lastReadedModelView = modelView;
+    auto tiles = ResolveTileKeys(modelView);
+#if defined(OMIM_OS_WEB)
+    // Temporary issue-#25 pipeline diagnostics, remove once real map geometry renders on web.
+    LOG(LINFO, ("[web-diag] UpdateScene requesting", tiles.size(), "tiles, currentZoom =", GetCurrentZoom()));
+#endif
     m_requestedTiles->Set(modelView, m_isIsometry || modelView.isPerspective(), m_forceUpdateScene,
-                          m_forceUpdateUserMarks, ResolveTileKeys(modelView));
+                          m_forceUpdateUserMarks, std::move(tiles));
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread, make_unique_dp<UpdateReadManagerMessage>(),
                               MessagePriority::UberHighSingleton);
     m_forceUpdateScene = false;

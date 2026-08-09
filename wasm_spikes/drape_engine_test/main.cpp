@@ -25,10 +25,13 @@
 #include "drape/oglcontext.hpp"
 #include "drape/support_manager.hpp"
 
+#include "platform/platform.hpp"
+
 #include "geometry/mercator.hpp"
 
 #include <cstdio>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -76,6 +79,12 @@ protected:
     ctx->Init(dp::ApiVersion::OpenGLES3);
     m_contextFactory = std::make_unique<WebSingleContextFactory>(std::move(ctx));
     printf("WebSingleContextFactory ready\n");
+    fflush(stdout);
+
+    // Thread-inventory diagnostic for the issue-#25 pipeline investigation: the engine sizes its
+    // worker pools off CpuCores(), and Emscripten preallocates only -sPTHREAD_POOL_SIZE workers.
+    printf("[web-diag] CpuCores() = %d, hardware_concurrency = %u\n", GetPlatform().CpuCores(),
+           std::thread::hardware_concurrency());
     fflush(stdout);
 
     // Real Framework: loads the classificator/drules and registers World.mwm/WorldCoasts.mwm

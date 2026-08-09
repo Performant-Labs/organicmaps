@@ -78,6 +78,13 @@ public:
 #endif
 
 protected:
+#if defined(OMIM_OS_WEB)
+  // Backs CanReceiveMessages() on web, where m_selfThread has no routine to probe. True from
+  // construction; the Frontend/BackendRenderer FinalizeForWebDriver() overloads clear it so
+  // late messages during DrapeEngine teardown are dropped, matching native's post-StopThread
+  // behavior.
+  bool m_webAcceptingMessages = true;
+#endif
   dp::ApiVersion m_apiVersion;
   ref_ptr<ThreadsCommutator> m_commutator;
   ref_ptr<dp::GraphicsContextFactory> m_contextFactory;

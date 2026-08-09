@@ -297,7 +297,16 @@ void BaseRenderer::WakeUp()
 
 bool BaseRenderer::CanReceiveMessages()
 {
+#if defined(OMIM_OS_WEB)
+  // m_selfThread never gets a routine on web (StartThread() is skipped -- the merged driver in
+  // df::DrapeEngine::RenderWebFrame() drains the queues instead), so the native liveness probe
+  // below would always say false and ThreadsCommutator::PostMessage() would silently discard
+  // every message to this renderer. Report liveness from an explicit flag instead, cleared when
+  // the web driver finalizes this renderer at shutdown.
+  return m_webAcceptingMessages;
+#else
   threads::IRoutine * routine = m_selfThread.GetRoutine();
   return routine != nullptr && !routine->IsCancelled();
+#endif
 }
 }  // namespace df
