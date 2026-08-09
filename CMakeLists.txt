@@ -285,6 +285,11 @@ if (PLATFORM_DESKTOP AND NOT SKIP_QT_GUI)
   add_subdirectory(qt)
 endif()
 
+if (PLATFORM_WEB)
+  # Throwaway spike, not the real app -- see wasm_spikes/qoglwindow_test/CMakeLists.txt.
+  add_subdirectory(wasm_spikes/qoglwindow_test)
+endif()
+
 omim_add_test_subdirectory(libs/qt_tstfrm)
 
 if (PLATFORM_ANDROID)
