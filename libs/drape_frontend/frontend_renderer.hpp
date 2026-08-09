@@ -160,6 +160,14 @@ public:
 
   void OnEnterBackground();
 
+#if defined(OMIM_OS_WEB)
+  // PLATFORM_WEB only: this renderer never gets its own OS thread (see the StartThread() guard
+  // in the constructor), so df::DrapeEngine::RenderWebFrame() must trigger the one-time setup
+  // and teardown that Routine::Do() would otherwise do at the start/end of that thread.
+  void InitializeForWebDriver();
+  void FinalizeForWebDriver();
+#endif
+
 protected:
   void AcceptMessage(ref_ptr<Message> message) override;
   std::unique_ptr<threads::IRoutine> CreateRoutine() override;

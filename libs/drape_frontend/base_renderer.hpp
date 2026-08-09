@@ -9,6 +9,8 @@
 
 #include "base/thread.hpp"
 
+#include "std/target_os.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -53,6 +55,15 @@ public:
   bool IsRenderingEnabled() const;
 
   dp::ApiVersion GetApiVersion() const { return m_apiVersion; }
+
+#if defined(OMIM_OS_WEB)
+  // PLATFORM_WEB's merged single-thread driver (df::DrapeEngine::RenderWebFrame) does not spawn
+  // a background thread per renderer, so it must trigger each renderer's one-time context
+  // creation and drain pending messages itself instead of that happening inside Routine::Do()
+  // on a real OS thread.
+  void CreateContextForWebDriver() { CreateContext(); }
+  bool ProcessSingleMessageForWebDriver() { return ProcessSingleMessage(false /* waitForMessage */); }
+#endif
 
 protected:
   dp::ApiVersion m_apiVersion;

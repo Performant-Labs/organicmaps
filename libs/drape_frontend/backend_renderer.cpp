@@ -30,6 +30,8 @@
 #include "base/file_name_utils.hpp"
 #include "base/logging.hpp"
 
+#include "std/target_os.hpp"
+
 #include <algorithm>
 
 namespace df
@@ -78,7 +80,12 @@ BackendRenderer::BackendRenderer(Params && params)
                               MessagePriority::Normal);
   });
 
+  // PLATFORM_WEB's merged driver (df::DrapeEngine::RenderWebFrame) drives this renderer from
+  // Qt's paintGL() on the main thread instead of a dedicated background thread -- see the
+  // matching guard in FrontendRenderer's constructor.
+#if !defined(OMIM_OS_WEB)
   StartThread();
+#endif
 }
 
 BackendRenderer::~BackendRenderer()
@@ -88,7 +95,9 @@ BackendRenderer::~BackendRenderer()
 
 void BackendRenderer::Teardown()
 {
+#if !defined(OMIM_OS_WEB)
   StopThread();
+#endif
 #ifdef DEBUG
   m_isTeardowned = true;
 #endif

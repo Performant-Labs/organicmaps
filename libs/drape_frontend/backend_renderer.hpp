@@ -76,6 +76,15 @@ public:
 
   void Teardown();
 
+#if defined(OMIM_OS_WEB)
+  // PLATFORM_WEB only: this renderer never gets its own OS thread (see the StartThread() guard
+  // in the constructor), so df::DrapeEngine::RenderWebFrame() must trigger the teardown that
+  // Routine::Do() would otherwise do at the end of that thread. Context creation is covered by
+  // the generic BaseRenderer::CreateContextForWebDriver() -- unlike FrontendRenderer, this
+  // renderer's thread routine does no other one-time setup.
+  void FinalizeForWebDriver() { ReleaseResources(); }
+#endif
+
 protected:
   std::unique_ptr<threads::IRoutine> CreateRoutine() override;
 

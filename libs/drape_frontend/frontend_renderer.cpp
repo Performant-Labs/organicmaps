@@ -209,7 +209,12 @@ FrontendRenderer::FrontendRenderer(Params && params)
   m_myPositionController =
       make_unique_dp<MyPositionController>(std::move(params.m_myPositionParams), make_ref(m_notifier));
 
+  // PLATFORM_WEB's merged driver (df::DrapeEngine::RenderWebFrame) drives this renderer from
+  // Qt's paintGL() on the main thread instead of a dedicated background thread -- WebGL doesn't
+  // support the cross-thread GL context sharing this renderer's own thread would need.
+#if !defined(OMIM_OS_WEB)
   StartThread();
+#endif
 }
 
 FrontendRenderer::~FrontendRenderer()
@@ -220,7 +225,9 @@ FrontendRenderer::~FrontendRenderer()
 void FrontendRenderer::Teardown()
 {
   m_scenarioManager.reset();
+#if !defined(OMIM_OS_WEB)
   StopThread();
+#endif
 #ifdef DEBUG
   m_isTeardowned = true;
 #endif
@@ -1890,7 +1897,19 @@ void FrontendRenderer::RenderFrame()
     // Process a message or wait for a message.
     // IsRenderingEnabled() can return false in case of rendering disabling and we must prevent
     // possibility of infinity waiting in ProcessSingleMessage.
+    //
+    // PLATFORM_WEB never blocks here: on every other platform this call runs on FrontendRenderer's
+    // own background thread, and blocking it just parks that one thread until some other thread
+    // (the UI thread, or BackendRenderer) posts the next message. Under the merged single-thread
+    // web driver (df::DrapeEngine::RenderWebFrame(), called from Qt's main/UI thread) there is no
+    // other thread to post one and wake it back up -- blocking here freezes the entire tab's main
+    // thread, indefinitely in the worst case. See issue #26 for the same class of problem in the
+    // Blocker-based call sites.
+#if defined(OMIM_OS_WEB)
+    ProcessSingleMessage(false /* waitForMessage */);
+#else
     ProcessSingleMessage(IsRenderingEnabled());
+#endif
     m_frameData.m_forceFullRedrawNextFrame = true;
     m_frameData.m_timer.Reset();
     m_frameData.m_inactiveFramesCounter = 0;
@@ -2568,6 +2587,28 @@ void FrontendRenderer::Routine::Do()
   m_renderer.CollectShowOverlaysEvents();
   m_renderer.ReleaseResources();
 }
+
+#if defined(OMIM_OS_WEB)
+void FrontendRenderer::InitializeForWebDriver()
+{
+  // Mirrors Routine::Do()'s one-time pre-loop setup, above -- this renderer never gets its own
+  // OS thread to run that setup on here (see the StartThread() guard in the constructor).
+  gui::DrapeGui::Instance().ConnectOnCompassTappedHandler(std::bind(&FrontendRenderer::OnCompassTapped, this));
+  m_myPositionController->SetListener(ref_ptr<MyPositionController::Listener>(this));
+  m_userEventStream.SetListener(ref_ptr<UserEventStream::Listener>(this));
+
+  CreateContext();
+
+  ScheduleOverlayCollecting();
+}
+
+void FrontendRenderer::FinalizeForWebDriver()
+{
+  // Mirrors Routine::Do()'s post-loop teardown, above.
+  CollectShowOverlaysEvents();
+  ReleaseResources();
+}
+#endif
 
 void FrontendRenderer::ReleaseResources()
 {
