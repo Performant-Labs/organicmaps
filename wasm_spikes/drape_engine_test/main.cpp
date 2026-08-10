@@ -25,13 +25,10 @@
 #include "drape/oglcontext.hpp"
 #include "drape/support_manager.hpp"
 
-#include "platform/platform.hpp"
-
 #include "geometry/mercator.hpp"
 
 #include <cstdio>
 #include <memory>
-#include <thread>
 
 namespace
 {
@@ -81,12 +78,6 @@ protected:
     printf("WebSingleContextFactory ready\n");
     fflush(stdout);
 
-    // Thread-inventory diagnostic for the issue-#25 pipeline investigation: the engine sizes its
-    // worker pools off CpuCores(), and Emscripten preallocates only -sPTHREAD_POOL_SIZE workers.
-    printf("[web-diag] CpuCores() = %d, hardware_concurrency = %u\n", GetPlatform().CpuCores(),
-           std::thread::hardware_concurrency());
-    fflush(stdout);
-
     // Real Framework: loads the classificator/drules and registers World.mwm/WorldCoasts.mwm
     // (bundled into the wasm VFS per issue #13) exactly like the qt/ desktop app does.
     m_framework = std::make_unique<Framework>();
@@ -123,6 +114,14 @@ protected:
     timer->start(100);
   }
 
+  void resizeGL(int w, int h) override
+  {
+    // Propagate browser-window resizes into the engine, mirroring what qt/'s MapWidget does on
+    // native -- also a first exercise of the resize path under the merged web driver.
+    if (m_framework && m_framework->IsDrapeEngineCreated())
+      m_framework->OnSize(w, h);
+  }
+
   void paintGL() override
   {
     if (!m_paintGLCalled)
@@ -131,7 +130,13 @@ protected:
       fflush(stdout);
       m_paintGLCalled = true;
     }
+    m_inPaintGL = true;
     DriveOneFrame();
+    m_inPaintGL = false;
+    // Self-schedule the next paint -- without this, a visible tab paints exactly once (initial
+    // expose, before any geometry exists) and then shows that stale frame forever while the
+    // QTimer advances the engine invisibly off-screen.
+    update();
   }
 
 private:
@@ -147,11 +152,14 @@ private:
     }
 
     // Qt only makes this window's GL context current automatically around paintGL() -- the
-    // QTimer path above calls this outside of that, so it must do so explicitly (matching the
-    // #24 spike's RunBurst()). A no-op when already current, e.g. when paintGL() itself calls in.
-    makeCurrent();
+    // QTimer path calls this outside of that, so it must manage currency explicitly. Inside
+    // paintGL() leave Qt's state alone: calling doneCurrent() there would release the context
+    // before Qt's own post-paintGL buffer swap.
+    if (!m_inPaintGL)
+      makeCurrent();
     m_framework->GetDrapeEngine()->RenderWebFrame();
-    doneCurrent();
+    if (!m_inPaintGL)
+      doneCurrent();
 
     if (!m_loggedFirstFrame)
     {
@@ -201,6 +209,7 @@ private:
   std::unique_ptr<Framework> m_framework;
   bool m_loggedFirstFrame = false;
   bool m_paintGLCalled = false;
+  bool m_inPaintGL = false;
   int m_frameCount = 0;
 };
 
@@ -216,8 +225,8 @@ int main(int argc, char ** argv)
   QSurfaceFormat::setDefaultFormat(fmt);
 
   SpikeWindow window;
-  window.resize(800, 600);
-  window.show();
+  // Fill the container element (the harness page sizes it to the whole viewport).
+  window.showMaximized();
 
   return app.exec();
 }
