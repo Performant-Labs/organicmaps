@@ -57,6 +57,26 @@ if (PLATFORM_WEB)
   # interop, used by native file dialogs) -- Qt doesn't add this flag itself.
   # specialHTMLTargets is needed by Qt's own QWasmScreen/canvas-target lookup machinery.
   add_link_options(-sFULL_ES3=1 --bind -fexceptions -sEXPORTED_RUNTIME_METHODS=FS,specialHTMLTargets)
+
+  option(OMIM_WASM_ASYNCIFY "Enable Emscripten Asyncify, required for QDialog::exec() and other blocking-call patterns under Qt for WebAssembly" OFF)
+  if (OMIM_WASM_ASYNCIFY)
+    # Replicates exactly what Qt's own QtWasmHelpers.cmake would set up for
+    # QT_EMSCRIPTEN_ASYNCIFY=1, since that mechanism only activates via a deferred
+    # finalizer that qt_add_executable() triggers (see CMakePresets.json's wasm-asyncify
+    # preset description) -- unreachable from omim_add_executable(). Emscripten recommends
+    # (and Qt enforces) optimized builds with Asyncify to avoid "too many locals" wasm
+    # validation failures, so -Os applies even though this is otherwise a Debug build.
+    add_compile_options(-Os)
+    add_compile_definitions(QT_HAVE_EMSCRIPTEN_ASYNCIFY)
+    add_link_options(-sASYNCIFY -Os)
+  endif()
+  # Emscripten's default pthread pool is unwarmed (0/on-demand); "Tried to spawn a new
+  # thread, but the thread pool is exhausted" was observed repeatedly during real testing
+  # (background loaders competing for workers on startup). Pre-warm a generous fixed pool
+  # to avoid that risk. Confirmed this does NOT fix the separate QOpenGLWidget/QRhiGles2
+  # "Failed to create context" issue -- that's a real WebGL platform limitation (no GL
+  # context sharing), not a threading problem; see the epic tracking issue.
+  add_link_options(-sPTHREAD_POOL_SIZE=8)
 endif()
 
 if (APPLE AND NOT ("${CMAKE_SYSTEM_NAME}" STREQUAL Android))
@@ -263,6 +283,12 @@ endif()
 
 if (PLATFORM_DESKTOP AND NOT SKIP_QT_GUI)
   add_subdirectory(qt)
+endif()
+
+if (PLATFORM_WEB)
+  # Throwaway spikes, not the real app -- see each target's own CMakeLists.txt.
+  add_subdirectory(wasm_spikes/qoglwindow_test)
+  add_subdirectory(wasm_spikes/drape_engine_test)
 endif()
 
 omim_add_test_subdirectory(libs/qt_tstfrm)

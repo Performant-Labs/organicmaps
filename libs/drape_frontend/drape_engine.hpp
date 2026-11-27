@@ -30,6 +30,8 @@
 #include "geometry/screenbase.hpp"
 #include "geometry/triangle2d.hpp"
 
+#include "std/target_os.hpp"
+
 #include <atomic>
 #include <functional>
 #include <map>
@@ -117,6 +119,15 @@ public:
 
   DrapeEngine(Params && params);
   ~DrapeEngine();
+
+#if defined(OMIM_OS_WEB)
+  // PLATFORM_WEB only: FrontendRenderer/BackendRenderer don't get their own background thread
+  // here (WebGL doesn't support the cross-thread GL context sharing that would need), so
+  // something has to drive them instead. Call this once per Qt paintGL() tick: it budget-drains
+  // BackendRenderer's pending upload messages non-blockingly, then runs one FrontendRenderer
+  // draw iteration (which drains and budgets its own queue and calls Present()).
+  void RenderWebFrame();
+#endif
 
   void RecoverSurface(int w, int h, bool recreateContextDependentResources);
 
@@ -285,6 +296,9 @@ private:
 
   drape_ptr<FrontendRenderer> m_frontend;
   drape_ptr<BackendRenderer> m_backend;
+#if defined(OMIM_OS_WEB)
+  bool m_webRendererInitialized = false;
+#endif
   drape_ptr<ThreadsCommutator> m_threadCommutator;
   drape_ptr<dp::TextureManager> m_textureManager;
   drape_ptr<RequestedTiles> m_requestedTiles;

@@ -110,6 +110,15 @@
         "QT_HOST_PATH": "$env{QT_HOST_DIR}",
         "SKIP_TOOLS": "ON"
       }
+    },
+    {
+      "name": "wasm-asyncify",
+      "displayName": "WebAssembly (Emscripten via Qt, Asyncify)",
+      "description": "Same as the wasm preset, plus Asyncify (via OMIM_WASM_ASYNCIFY, see cmake/OmimPlatform.cmake) -- required for QDialog::exec() and other blocking-call patterns to work on Qt for WebAssembly. Note: Qt's own first-class Asyncify wiring (QtWasmHelpers.cmake, gated by QT_QMAKE_DEVICE_OPTIONS) only activates via a deferred finalizer that qt_add_executable() triggers; OM's omim_add_executable() (plain add_executable()) never calls it, so we replicate the equivalent flags directly instead of depending on that private, unreachable mechanism. Separate opt-in preset rather than baked into the base wasm preset: real binary-size/perf cost, not something a baseline build should carry silently. Experimental: exploratory work only, see epic tracking issue.",
+      "inherits": "wasm",
+      "cacheVariables": {
+        "OMIM_WASM_ASYNCIFY": "ON"
+      }
     }
   ],
   "buildPresets": [

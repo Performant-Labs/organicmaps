@@ -67,14 +67,22 @@ void BaseRenderer::SetRenderingEnabled(ref_ptr<dp::GraphicsContextFactory> conte
 {
   if (m_wasContextReset && contextFactory != nullptr)
     m_contextFactory = contextFactory;
+#if defined(OMIM_OS_WEB)
+  SetRenderingEnabledForWebDriver(true);
+#else
   SetRenderingEnabled(true);
+#endif
 }
 
 void BaseRenderer::SetRenderingDisabled(bool const destroySurface)
 {
   if (destroySurface)
     m_wasContextReset = true;
+#if defined(OMIM_OS_WEB)
+  SetRenderingEnabledForWebDriver(false);
+#else
   SetRenderingEnabled(false);
+#endif
 }
 
 bool BaseRenderer::IsRenderingEnabled() const
@@ -138,6 +146,13 @@ void BaseRenderer::CreateContext()
 
 void BaseRenderer::CheckRenderingEnabled()
 {
+#if defined(OMIM_OS_WEB)
+  // No-op: PLATFORM_WEB's merged driver handles the enable/disable transition synchronously in
+  // SetRenderingEnabledForWebDriver() at the moment it's requested, instead of leaving this
+  // renderer's own per-tick loop to notice and react to it -- see that method's declaration in
+  // base_renderer.hpp for why. df::DrapeEngine::RenderWebFrame() checks IsRenderingEnabled()
+  // itself before ticking at all while disabled.
+#else
   if (!m_isEnabled)
   {
     dp::GraphicsContext * context = nullptr;
@@ -197,7 +212,68 @@ void BaseRenderer::CheckRenderingEnabled()
     if (needCreateContext)
       CreateContext();
   }
+#endif
 }
+
+#if defined(OMIM_OS_WEB)
+void BaseRenderer::SetRenderingEnabledForWebDriver(bool isEnabled)
+{
+  if (isEnabled == m_isEnabled)
+    return;
+
+  if (!isEnabled)
+  {
+    // Mirrors CheckRenderingEnabled()'s disable branch above, minus the notify-and-wait: nothing
+    // else needs telling, since this thread is the one doing the disabling.
+    m_isEnabled = false;
+
+    if (m_wasContextReset)
+    {
+      using namespace std::placeholders;
+      EnableMessageFiltering(std::bind(&BaseRenderer::FilterContextDependentMessage, this, _1));
+      OnContextDestroy();
+      CHECK(m_contextCounter > 0, ());
+      m_contextCounter--;
+    }
+    else
+    {
+      bool const isDrawContext = m_threadName == ThreadsCommutator::RenderThread;
+      dp::GraphicsContext * context =
+          isDrawContext ? m_contextFactory->GetDrawContext() : m_contextFactory->GetResourcesUploadContext();
+      context->SetRenderingEnabled(false);
+    }
+
+    OnRenderingDisabled();
+  }
+  else
+  {
+    // Mirrors CheckRenderingEnabled()'s re-enable branch above.
+    m_isEnabled = true;
+
+    bool needCreateContext = false;
+    if (m_wasContextReset)
+    {
+      m_wasContextReset = false;
+      needCreateContext = true;
+    }
+    else
+    {
+      bool const isDrawContext = m_threadName == ThreadsCommutator::RenderThread;
+      dp::GraphicsContext * context =
+          isDrawContext ? m_contextFactory->GetDrawContext() : m_contextFactory->GetResourcesUploadContext();
+      context->SetRenderingEnabled(true);
+    }
+
+    if (needCreateContext)
+      DisableMessageFiltering();
+
+    OnRenderingEnabled();
+
+    if (needCreateContext)
+      CreateContext();
+  }
+}
+#endif
 
 void BaseRenderer::Notify()
 {
@@ -221,7 +297,16 @@ void BaseRenderer::WakeUp()
 
 bool BaseRenderer::CanReceiveMessages()
 {
+#if defined(OMIM_OS_WEB)
+  // m_selfThread never gets a routine on web (StartThread() is skipped -- the merged driver in
+  // df::DrapeEngine::RenderWebFrame() drains the queues instead), so the native liveness probe
+  // below would always say false and ThreadsCommutator::PostMessage() would silently discard
+  // every message to this renderer. Report liveness from an explicit flag instead, cleared when
+  // the web driver finalizes this renderer at shutdown.
+  return m_webAcceptingMessages;
+#else
   threads::IRoutine * routine = m_selfThread.GetRoutine();
   return routine != nullptr && !routine->IsCancelled();
+#endif
 }
 }  // namespace df

@@ -9,6 +9,8 @@
 
 #include "base/thread.hpp"
 
+#include "std/target_os.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -54,7 +56,35 @@ public:
 
   dp::ApiVersion GetApiVersion() const { return m_apiVersion; }
 
+#if defined(OMIM_OS_WEB)
+  // PLATFORM_WEB's merged single-thread driver (df::DrapeEngine::RenderWebFrame) does not spawn
+  // a background thread per renderer, so it must trigger each renderer's one-time context
+  // creation and drain pending messages itself instead of that happening inside Routine::Do()
+  // on a real OS thread.
+  void CreateContextForWebDriver() { CreateContext(); }
+  bool ProcessSingleMessageForWebDriver() { return ProcessSingleMessage(false /* waitForMessage */); }
+
+  // PLATFORM_WEB only (issue #27): SetRenderingEnabled(bool)/CheckRenderingEnabled() below
+  // implement a blocking cross-thread handshake -- the calling (UI) thread blocks until this
+  // renderer's own thread notices and acknowledges via a mutex/condvar. On every other platform
+  // that's safe, since those really are two different OS threads. Under the merged web driver
+  // they're the same thread, so blocking here would deadlock exactly like issue #26's Blocker
+  // sites and the RenderFrame() idle-wait already fixed for #25 -- and CheckRenderingEnabled()
+  // would additionally crash outright (m_selfThread was never started, see the StartThread()
+  // guards in FrontendRenderer/BackendRenderer's constructors, so its IRoutine is null).
+  // Perform the same state transition synchronously and immediately instead: there's no other
+  // thread to notify-and-wait-for when the caller already *is* the render thread.
+  void SetRenderingEnabledForWebDriver(bool isEnabled);
+#endif
+
 protected:
+#if defined(OMIM_OS_WEB)
+  // Backs CanReceiveMessages() on web, where m_selfThread has no routine to probe. True from
+  // construction; the Frontend/BackendRenderer FinalizeForWebDriver() overloads clear it so
+  // late messages during DrapeEngine teardown are dropped, matching native's post-StopThread
+  // behavior.
+  bool m_webAcceptingMessages = true;
+#endif
   dp::ApiVersion m_apiVersion;
   ref_ptr<ThreadsCommutator> m_commutator;
   ref_ptr<dp::GraphicsContextFactory> m_contextFactory;

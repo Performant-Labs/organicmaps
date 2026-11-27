@@ -1,6 +1,7 @@
 #include "drape_frontend/frontend_renderer.hpp"
 #include "drape_frontend/animation/interpolation_holder.hpp"
 #include "drape_frontend/animation_system.hpp"
+#include "drape_frontend/backend_renderer.hpp"
 #include "drape_frontend/debug_rect_renderer.hpp"
 #include "drape_frontend/drape_measurer.hpp"
 #include "drape_frontend/drape_notifier.hpp"
@@ -209,7 +210,12 @@ FrontendRenderer::FrontendRenderer(Params && params)
   m_myPositionController =
       make_unique_dp<MyPositionController>(std::move(params.m_myPositionParams), make_ref(m_notifier));
 
+  // PLATFORM_WEB's merged driver (df::DrapeEngine::RenderWebFrame) drives this renderer from
+  // Qt's paintGL() on the main thread instead of a dedicated background thread -- WebGL doesn't
+  // support the cross-thread GL context sharing this renderer's own thread would need.
+#if !defined(OMIM_OS_WEB)
   StartThread();
+#endif
 }
 
 FrontendRenderer::~FrontendRenderer()
@@ -220,7 +226,9 @@ FrontendRenderer::~FrontendRenderer()
 void FrontendRenderer::Teardown()
 {
   m_scenarioManager.reset();
+#if !defined(OMIM_OS_WEB)
   StopThread();
+#endif
 #ifdef DEBUG
   m_isTeardowned = true;
 #endif
@@ -1080,10 +1088,17 @@ void FrontendRenderer::UpdateAll()
 
   // Invalidate read manager.
   {
+    // PLATFORM_WEB: BackendRenderer never gets its own thread to service a post-and-block
+    // round trip here (see issue #26) -- call it directly instead. m_webBackendRenderer is
+    // wired by df::DrapeEngine before the first RenderWebFrame() tick.
+#if defined(OMIM_OS_WEB)
+    m_webBackendRenderer->RestartReadManagerForWebDriver();
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread,
                               make_unique_dp<InvalidateReadManagerRectMessage>(blocker), MessagePriority::Normal);
     blocker.Wait();
+#endif
   }
 
   // Delete all messages which can contain render states (and textures references inside).
@@ -1091,10 +1106,19 @@ void FrontendRenderer::UpdateAll()
 
   // Notify backend renderer and wait for completion.
   {
+#if defined(OMIM_OS_WEB)
+    // f() filters *this* renderer's own queue -- run it directly rather than routing it through
+    // a message to BackendRenderer, matching native's actual effect (the filter always runs
+    // wherever this code runs, since InstantMessageFilter operates on m_messageQueue of
+    // whichever MessageAcceptor received the message; here that's still FrontendRenderer).
+    f();
+    m_webBackendRenderer->SwitchMapStyleForWebDriver();
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread, make_unique_dp<MessageT>(blocker, std::move(f)),
                               MessagePriority::Normal);
     blocker.Wait();
+#endif
   }
 
   UpdateContextDependentResources();
@@ -1179,10 +1203,16 @@ void FrontendRenderer::InvalidateRect(m2::RectD const & gRect)
     }
 
     // Remove tiles to invalidate from backend renderer.
+    // PLATFORM_WEB: see the matching comment in UpdateAll() above -- call directly instead of a
+    // post-and-block round trip that would deadlock under the single-thread web driver (#26).
+#if defined(OMIM_OS_WEB)
+    m_webBackendRenderer->InvalidateReadManagerRectForWebDriver(tiles);
+#else
     BaseBlockingMessage::Blocker blocker;
     m_commutator->PostMessage(ThreadsCommutator::ResourceUploadThread,
                               make_unique_dp<InvalidateReadManagerRectMessage>(blocker, tiles), MessagePriority::High);
     blocker.Wait();
+#endif
 
     // Request new tiles.
     m_lastReadedModelView = screen;
@@ -1890,7 +1920,19 @@ void FrontendRenderer::RenderFrame()
     // Process a message or wait for a message.
     // IsRenderingEnabled() can return false in case of rendering disabling and we must prevent
     // possibility of infinity waiting in ProcessSingleMessage.
+    //
+    // PLATFORM_WEB never blocks here: on every other platform this call runs on FrontendRenderer's
+    // own background thread, and blocking it just parks that one thread until some other thread
+    // (the UI thread, or BackendRenderer) posts the next message. Under the merged single-thread
+    // web driver (df::DrapeEngine::RenderWebFrame(), called from Qt's main/UI thread) there is no
+    // other thread to post one and wake it back up -- blocking here freezes the entire tab's main
+    // thread, indefinitely in the worst case. See issue #26 for the same class of problem in the
+    // Blocker-based call sites.
+#if defined(OMIM_OS_WEB)
+    ProcessSingleMessage(false /* waitForMessage */);
+#else
     ProcessSingleMessage(IsRenderingEnabled());
+#endif
     m_frameData.m_forceFullRedrawNextFrame = true;
     m_frameData.m_timer.Reset();
     m_frameData.m_inactiveFramesCounter = 0;
@@ -2568,6 +2610,29 @@ void FrontendRenderer::Routine::Do()
   m_renderer.CollectShowOverlaysEvents();
   m_renderer.ReleaseResources();
 }
+
+#if defined(OMIM_OS_WEB)
+void FrontendRenderer::InitializeForWebDriver()
+{
+  // Mirrors Routine::Do()'s one-time pre-loop setup, above -- this renderer never gets its own
+  // OS thread to run that setup on here (see the StartThread() guard in the constructor).
+  gui::DrapeGui::Instance().ConnectOnCompassTappedHandler(std::bind(&FrontendRenderer::OnCompassTapped, this));
+  m_myPositionController->SetListener(ref_ptr<MyPositionController::Listener>(this));
+  m_userEventStream.SetListener(ref_ptr<UserEventStream::Listener>(this));
+
+  CreateContext();
+
+  ScheduleOverlayCollecting();
+}
+
+void FrontendRenderer::FinalizeForWebDriver()
+{
+  m_webAcceptingMessages = false;
+  // Mirrors Routine::Do()'s post-loop teardown, above.
+  CollectShowOverlaysEvents();
+  ReleaseResources();
+}
+#endif
 
 void FrontendRenderer::ReleaseResources()
 {

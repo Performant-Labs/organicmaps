@@ -15,6 +15,8 @@
 #include "platform/preferred_languages.hpp"
 #include "platform/settings.hpp"
 
+#include "base/timer.hpp"
+
 #include <unordered_map>
 
 namespace df
@@ -125,6 +127,17 @@ DrapeEngine::~DrapeEngine()
 {
   dp::DrapeRoutine::Shutdown();
 
+#if defined(OMIM_OS_WEB)
+  // Neither renderer has its own OS thread here, so nothing will reach the ReleaseResources()
+  // call Routine::Do() normally makes as a real thread exits -- do it explicitly, in the same
+  // frontend-then-backend order as the Teardown() calls below.
+  if (m_webRendererInitialized)
+  {
+    m_frontend->FinalizeForWebDriver();
+    m_backend->FinalizeForWebDriver();
+  }
+#endif
+
   // Call Teardown explicitly! We must wait for threads completion.
   m_frontend->Teardown();
   m_backend->Teardown();
@@ -138,6 +151,48 @@ DrapeEngine::~DrapeEngine()
 
   m_textureManager->Release();
 }
+
+#if defined(OMIM_OS_WEB)
+void DrapeEngine::RenderWebFrame()
+{
+  // First call: perform the one-time setup Routine::Do() would otherwise do at the start of
+  // each renderer's own OS thread -- neither renderer gets one here (see the StartThread()
+  // guards in FrontendRenderer/BackendRenderer's constructors).
+  if (!m_webRendererInitialized)
+  {
+    m_backend->CreateContextForWebDriver();
+    m_frontend->InitializeForWebDriver();
+    // Lets FrontendRenderer call BackendRenderer's *ForWebDriver() methods directly for the
+    // three post-and-block call sites that would otherwise deadlock here (issue #26).
+    m_frontend->SetWebBackendRenderer(make_ref(m_backend));
+    m_webRendererInitialized = true;
+  }
+
+  // Rendering pause/resume (issue #27): SetRenderingEnabledForWebDriver() toggles each
+  // renderer's state synchronously the moment it's requested, rather than this driver noticing
+  // a flag flip -- so just skip the tick entirely while either is disabled. Both are normally
+  // toggled together (DrapeEngine::SetRenderingEnabled/SetRenderingDisabled), but check both
+  // independently in case that ever changes.
+  if (!m_backend->IsRenderingEnabled() || !m_frontend->IsRenderingEnabled())
+    return;
+
+  // Budget-drain BackendRenderer's pending upload messages non-blockingly, mirroring
+  // FrontendRenderer's own kVSyncInterval-budgeted message-drain loop (frontend_renderer.cpp),
+  // so a large upload burst (e.g. a pan/zoom tile-loading burst) spreads across multiple ticks
+  // instead of stalling this one. Issue #24 measured this shape holds up under realistic bursts
+  // (up to a few thousand messages costs single-digit milliseconds).
+  double constexpr kBackendDrainBudgetSeconds = 0.06;
+  base::Timer timer;
+  while (m_backend->ProcessSingleMessageForWebDriver())
+  {
+    if (timer.ElapsedSeconds() >= kBackendDrainBudgetSeconds)
+      break;
+  }
+
+  // Run one frontend draw iteration: drains and budgets its own queue, then calls Present().
+  m_frontend->IterateRenderLoop();
+}
+#endif
 
 void DrapeEngine::RecoverSurface(int w, int h, bool recreateContextDependentResources)
 {
